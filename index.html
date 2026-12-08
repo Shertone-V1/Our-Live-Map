@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>simple · interactive map · windwalk</title>
+    <!-- Leaflet CSS + JS (CDN) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #1e1e2f;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            padding: 12px;
+            overflow: hidden;
+        }
+        .map-wrapper {
+            width: 100%;
+            height: 100vh;
+            max-width: 100%;
+            border-radius: 5px;
+            overflow: hidden;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+            border: 1px solid #3a3a5a;
+            background: #0b0b12;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+        #map {
+            flex: 1;
+            width: 100%;
+            background: #1a1a24;
+            outline: none;
+            cursor: grab;
+            z-index: 1;
+        }
+        #map:active {
+            cursor: grabbing;
+        }
+        .distance-panel {
+            position: absolute;
+            bottom: 28px;
+            left: 28px;
+            z-index: 1000;
+            background: rgba(15, 15, 26, 0.92);
+            backdrop-filter: blur(8px);
+            border: 1px solid #3a3a5a;
+            border-radius: 5px;
+            padding: 14px 18px;
+            color: #e0e0f0;
+            font-size: 0.9rem;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+            min-width: 240px;
+            pointer-events: auto;
+            transition: opacity 0.2s;
+            font-weight: 400;
+            line-height: 1.5;
+        }
+        .distance-panel h3 {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #9a9ac0;
+            margin-bottom: 8px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .distance-panel h3 i {
+            font-style: normal;
+            font-size: 1.1rem;
+        }
+        .distance-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .distance-row:last-of-type {
+            border-bottom: none;
+        }
+        .distance-label {
+            color: #a8a8c8;
+        }
+        .distance-value {
+            font-weight: 600;
+            color: #ffffff;
+            background: #252536;
+            padding: 0 8px;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            transition: background 0.15s, color 0.15s;
+        }
+        .distance-value.miles {
+            color: #b8e0ff;
+        }
+        .distance-value.windwalk {
+            color: #d4b8ff;
+        }
+        .hint {
+            font-size: 0.75rem;
+            color: #7a7a9a;
+            margin-top: 8px;
+            text-align: right;
+            letter-spacing: 0.3px;
+        }
+        .reset-btn {
+            background: #2a2a3e;
+            border: 1px solid #4a4a6a;
+            color: #c0c0e0;
+            border-radius: 30px;
+            padding: 6px 14px;
+            font-size: 0.75rem;
+            cursor: pointer;
+            margin-top: 8px;
+            width: 100%;
+            transition: all 0.15s;
+            font-weight: 500;
+        }
+        .reset-btn:hover {
+            background: #3a3a5a;
+            border-color: #6a6a9a;
+            color: #fff;
+        }
+        .reset-btn:active {
+            transform: scale(0.97);
+        }
+        .leaflet-control-zoom {
+            border: 1px solid #3a3a5a !important;
+            border-radius: 5px !important;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4) !important;
+            margin-top: 16px !important;
+            margin-right: 16px !important;
+        }
+        .leaflet-control-zoom a {
+            background: #0f0f1a !important;
+            color: #c0c0e0 !important;
+            border-bottom: 1px solid #2a2a3e !important;
+            width: 34px !important;
+            height: 34px !important;
+            line-height: 34px !important;
+            font-size: 18px !important;
+        }
+        .leaflet-control-zoom a:hover {
+            background: #252536 !important;
+            color: #fff !important;
+        }
+        .leaflet-control-attribution {
+            display: none !important;
+        }
+        @media (max-width: 600px) {
+            body { padding: 8px; }
+            .map-wrapper { border-radius: 5px; }
+            .distance-panel {
+                bottom: 16px;
+                left: 16px;
+                right: 16px;
+                min-width: auto;
+                padding: 12px 14px;
+            }
+            .leaflet-control-zoom {
+                margin-top: 12px !important;
+                margin-right: 12px !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="map-wrapper">
+        <!-- interactive map container -->
+        <div id="map"></div>
+
+        <!-- floating distance panel -->
+        <div class="distance-panel" id="distancePanel">
+            <h3> distance</h3>
+            <div class="distance-row">
+                <span class="distance-label">raw (miles)</span>
+                <span class="distance-value miles" id="milesValue">—</span>
+            </div>
+            <div class="distance-row">
+                <span class="distance-label">windwalk (hours)</span>
+                <span class="distance-value windwalk" id="windwalkValue">—</span>
+            </div>
+            <label style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);cursor:pointer;color:#c0c0e0;font-size:0.85rem;">
+                <span>Dashing</span>
+                <input type="checkbox" id="dashingToggle" style="accent-color:#8a6aba;width:18px;height:18px;cursor:pointer;filter: brightness(0.7) saturate(0.8);">
+            </label>
+            <button class="reset-btn" id="resetBtn">clear measurement</button>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            // ----------------------------------------------
+            // INIT MAP
+            // ----------------------------------------------
+            const map = L.map('map', {
+                crs: L.CRS.Simple,
+                minZoom: -3,
+                maxZoom: 4,
+                zoomSnap: 0,              // smooth continuous zoom
+                zoomDelta: 0.5,           // +/- buttons and keyboard step half a level
+                wheelPxPerZoomLevel: 1,  // strong enough zoom per wheel tick
+                wheelDebounceTime: 5, // debounce wheel events for smoother zooming
+                touchZoom: true,          
+                tap: true,                
+                bounceAtZoomLimits: false,
+                attributionControl: false,
+                zoomControl: true,
+                preferCanvas: true,
+            });
+
+            // Trackpad-friendly: treat ctrl+wheel as pinch-zoom (browser convention)
+            map.on('wheel', function(e) {
+                // Leaflet already handles wheel; this just prevents page scroll
+                // on the map while allowing normal page scroll elsewhere.
+                if (e.originalEvent) {
+                    e.originalEvent.preventDefault();
+                }
+            }, { passive: false });
+
+            // ----------------------------------------------
+            // IMAGE OVERLAY – dynamic bounds
+            // ----------------------------------------------
+            const defaultWidth = 1200;
+            const defaultHeight = 800;
+            let currentBounds = [[0, 0], [defaultHeight, defaultWidth]];
+
+            const imageUrl = 'assets/map.jpg';
+            
+            const overlay = L.imageOverlay(imageUrl, currentBounds, {
+                opacity: 1,
+                interactive: false,
+                className: 'map-image',
+            }).addTo(map);
+
+            map.fitBounds(currentBounds, {
+                padding: [20, 20],
+                maxZoom: 3,
+            });
+
+            // ----------------------------------------------
+            // LOAD IMAGE TO GET REAL DIMENSIONS & UPDATE BOUNDS
+            // ----------------------------------------------
+            const img = new Image();
+            img.src = imageUrl;
+            img.onload = function() {
+                const realW = img.naturalWidth;
+                const realH = img.naturalHeight;
+                
+                if (realW > 0 && realH > 0 && (realW !== defaultWidth || realH !== defaultHeight)) {
+                    const newBounds = [[0, 0], [realH, realW]];
+                    currentBounds = newBounds;
+                    overlay.setBounds(newBounds);
+                    map.fitBounds(newBounds, {
+                        padding: [20, 20],
+                        maxZoom: 3,
+                    });
+                    map.setView([realH / 2, realW / 2], map.getZoom());
+                }
+                if (measureLayer) {
+                    measureLayer.bringToFront();
+                }
+            };
+            
+            img.onerror = function() {
+                console.warn('Could not load assets/map.jpg — check the path.');
+                const fallbackDiv = document.createElement('div');
+                fallbackDiv.style.position = 'absolute';
+                fallbackDiv.style.top = '50%';
+                fallbackDiv.style.left = '50%';
+                fallbackDiv.style.transform = 'translate(-50%, -50%)';
+                fallbackDiv.style.background = '#2a1e1e';
+                fallbackDiv.style.color = '#f0c0c0';
+                fallbackDiv.style.padding = '1rem 2rem';
+                fallbackDiv.style.borderRadius = '30px';
+                fallbackDiv.style.border = '1px solid #a55';
+                fallbackDiv.style.fontSize = '1rem';
+                fallbackDiv.style.pointerEvents = 'none';
+                fallbackDiv.innerText = '⚠️ assets/map.jpg not found';
+                document.getElementById('map').appendChild(fallbackDiv);
+            };
+
+            // ----------------------------------------------
+            // DISTANCE MEASUREMENT
+            // ----------------------------------------------
+            let measureLayer = L.layerGroup().addTo(map);
+            let pointA = null;
+            let pointB = null;
+            let markerA = null;
+            let markerB = null;
+            let line = null;
+            
+            // UI elements
+            const milesEl = document.getElementById('milesValue');
+            const windwalkEl = document.getElementById('windwalkValue');
+            const resetBtn = document.getElementById('resetBtn');
+            const dashingToggle = document.getElementById('dashingToggle');
+
+            // 1 pixel = 0.998 miles
+            const PIXELS_PER_MILE = 0.998;
+            
+            // Base windwalk speed: 300 ft / 6 s → ~34.09 mph
+            const WINDWALK_MPH = (300 / 6) * 3600 / 5280;
+
+            // Get current speed based on dashing toggle
+            function getWindwalkSpeed() {
+                return WINDWALK_MPH * (dashingToggle.checked ? 2 : 1);
+            }
+
+            // Euclidean distance in image pixel space
+            function pixelDistance(latlng1, latlng2) {
+                const dy = latlng1.lat - latlng2.lat;
+                const dx = latlng1.lng - latlng2.lng;
+                return Math.sqrt(dx * dx + dy * dy);
+            }
+
+            // Update the readout panel
+            function updateMeasurement() {
+                if (pointA && pointB) {
+                    const distPx = pixelDistance(pointA, pointB);
+                    const distMiles = distPx * PIXELS_PER_MILE;
+                    const windwalkHours = distMiles / getWindwalkSpeed();
+                    milesEl.textContent = distMiles.toFixed(2) + ' mi';
+                    const windwalkMinutes = Math.round(windwalkHours * 60);
+                    const displayHours = Math.floor(windwalkMinutes / 60).toString().padStart(2, '0');
+                    const displayMinutes = (windwalkMinutes % 60).toString().padStart(2, '0');
+                    windwalkEl.textContent = displayHours + ':' + displayMinutes;
+
+                    const dashing = dashingToggle.checked;
+                    windwalkEl.style.color = dashing ? '#ffdd99' : '#d4b8ff';
+                    windwalkEl.style.background = dashing ? '#3a2a5a' : '#252536';
+                } else {
+                    milesEl.textContent = '—';
+                    windwalkEl.textContent = '—';
+                    windwalkEl.style.color = '#d4b8ff';
+                    windwalkEl.style.background = '#252536';
+                }
+            }
+
+            // Clear all measurement graphics and reset points
+            function clearMeasurement() {
+                if (markerA) { map.removeLayer(markerA); markerA = null; }
+                if (markerB) { map.removeLayer(markerB); markerB = null; }
+                if (line) { map.removeLayer(line); line = null; }
+                pointA = null;
+                pointB = null;
+                updateMeasurement();
+            }
+            
+            // Redraw line between points (if both exist)
+            function drawLine() {
+                if (line) {
+                    map.removeLayer(line);
+                    line = null;
+                }
+                if (pointA && pointB) {
+                    line = L.polyline([pointA, pointB], {
+                        color: '#ffaa33',
+                        weight: 3,
+                        opacity: 0.9,
+                        dashArray: '6, 6',
+                        lineCap: 'round',
+                    }).addTo(map);
+                    line.bringToBack();
+                }
+            }
+            
+            // Create a circular marker (dot)
+            function createDot(latlng, color = '#ffaa33') {
+                return L.circleMarker(latlng, {
+                    radius: 8,
+                    color: '#ffffff',
+                    weight: 2,
+                    fillColor: color,
+                    fillOpacity: 0.9,
+                    interactive: false,
+                }).addTo(map);
+            }
+            
+            // Handle map click for measurement
+            map.on('click', function(e) {
+                if (pointA && pointB) {
+                    clearMeasurement();
+                    pointA = e.latlng;
+                    markerA = createDot(pointA, '#ffaa33');
+                    updateMeasurement();
+                    return;
+                }
+                if (pointA && !pointB) {
+                    pointB = e.latlng;
+                    markerB = createDot(pointB, '#ffaa33');
+                    drawLine();
+                    updateMeasurement();
+                    return;
+                }
+                if (!pointA) {
+                    pointA = e.latlng;
+                    markerA = createDot(pointA, '#ffaa33');
+                    updateMeasurement();
+                    return;
+                }
+            });
+            
+            // Reset button
+            resetBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                clearMeasurement();
+            });
+            
+            // Dashing toggle re-calculates live
+            dashingToggle.addEventListener('change', updateMeasurement);
+            
+            // ESC key resets the measurement
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape') {
+                    clearMeasurement();
+                }
+            });
+            
+            // Prevent panel clicks from bubbling to the map
+            document.getElementById('distancePanel').addEventListener('click', function(e) {
+                e.stopPropagation();
+            });
+            document.getElementById('distancePanel').addEventListener('dblclick', function(e) {
+                e.stopPropagation();
+            });
+            
+            console.log('Map ready — click two points to measure distance, press ESC to reset');
+            window.clearMeasurement = clearMeasurement;
+        })();
+    </script>
+</body>
+</html>
